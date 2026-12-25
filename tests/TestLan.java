@@ -57,6 +57,13 @@ public class TestLan {
    MideaLan.Device d=new MideaLan.Device();d.ip="127.0.0.1";d.port=srv.getLocalPort();d.id=3452435212L;d.version=3;d.token=MideaLan.toHex(token);d.key=MideaLan.toHex(cloudKey);
    check(Arrays.equals(response,MideaLan.exchange(d,frame)),"V3 token/key handshake and authenticated TCP commands");t.join();
   }
+  // Un comando non deve azzerare le opzioni già attive sulla macchina.
+  byte[] full=new byte[25];full[0]=(byte)0xc0;full[1]=1;full[2]=(byte)((22-16)|(4<<5));full[3]=60;
+  full[8]=(byte)0x80;full[9]=0x28;full[10]=0x05;full[19]=55;full[21]=(byte)0x80;
+  MideaLan.State read=MideaLan.stateFromFrame(MideaLan.frame(4,full));read.power=false;
+  byte[] sent=MideaLan.setState(read);
+  check((sent[18]&0x80)!=0&&(sent[19]&0x28)==0x28&&(sent[20]&0x05)==0x05&&(sent[29]&0x7f)==55&&(sent[31]&0x80)!=0,"active options preserved on command");
+  read.mode=2;check((MideaLan.setState(read)[31]&0x80)==0,"freeze protection dropped outside heating");
   System.out.println("All local JVM tests passed.");
  }
 }

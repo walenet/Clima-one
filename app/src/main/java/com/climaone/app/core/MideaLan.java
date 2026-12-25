@@ -25,11 +25,14 @@ public final class MideaLan {
         public int port = 6444, version, type;
         public long id;
         public String token="", key="";
-        public boolean compatible() { return type == 0xAC || type == 0xCC; }
+        public boolean compatible() { return type == 0xAC; }
         @Override public String toString() {return name + "  ·  " + ip + "  ·  V" + version + (compatible()?"":"  (non AC)");}
     }
     public static final class State {
         public boolean power, eco, turbo, filterAlert;
+        /** Options read from C0 and sent back unchanged, so a command does not reset them. */
+        public boolean sleep, freezeProtection, followMe, purifier, auxHeat, independentAuxHeat, fahrenheit;
+        public int humidity=40;
         public double setpoint=24, indoor=Double.NaN, outdoor=Double.NaN;
         public int mode=2, fan=102, swing=0;
         public Double watts=null, kwh=null, compressorHz=null, compressorTargetHz=null, fanRpm=null;
@@ -37,7 +40,7 @@ public final class MideaLan {
         public Double compressorCurrentA=null, compressorVoltage=null;
         public Double indoorCoilC=null, outdoorCoilC=null, dischargePipeC=null;
         public Double indoorReturnC=null, outdoorAirC=null;
-        public State copy() { State s=new State(); s.power=power;s.eco=eco;s.turbo=turbo;s.filterAlert=filterAlert;s.setpoint=setpoint;s.indoor=indoor;s.outdoor=outdoor;s.mode=mode;s.fan=fan;s.swing=swing;s.watts=watts;s.kwh=kwh;s.compressorHz=compressorHz;s.compressorTargetHz=compressorTargetHz;s.fanRpm=fanRpm;s.outdoorFanRpm=outdoorFanRpm;
+        public State copy() { State s=new State(); s.sleep=sleep;s.freezeProtection=freezeProtection;s.followMe=followMe;s.purifier=purifier;s.auxHeat=auxHeat;s.independentAuxHeat=independentAuxHeat;s.fahrenheit=fahrenheit;s.humidity=humidity;s.power=power;s.eco=eco;s.turbo=turbo;s.filterAlert=filterAlert;s.setpoint=setpoint;s.indoor=indoor;s.outdoor=outdoor;s.mode=mode;s.fan=fan;s.swing=swing;s.watts=watts;s.kwh=kwh;s.compressorHz=compressorHz;s.compressorTargetHz=compressorTargetHz;s.fanRpm=fanRpm;s.outdoorFanRpm=outdoorFanRpm;
             s.targetIndoorFanRpm=targetIndoorFanRpm;
             s.compressorCurrentA=compressorCurrentA;s.compressorVoltage=compressorVoltage;
             s.indoorCoilC=indoorCoilC;s.outdoorCoilC=outdoorCoilC;
@@ -139,7 +142,12 @@ public final class MideaLan {
         int t=(ip-16)|((s.setpoint-ip>=0.5)?0x10:0)|((s.mode&7)<<5);
         byte[] p=new byte[25];p[0]=0x40;p[1]=(byte)(2|(s.power?1:0));p[2]=(byte)t;p[3]=(byte)s.fan;
         p[4]=0x7f;p[5]=0x7f;p[7]=(byte)(0x30|(s.swing&0x0f));p[8]=(byte)(s.turbo?0x20:0);
-        p[9]=(byte)(s.eco?0x80:0);p[10]=(byte)(s.turbo?2:0);p[19]=40;
+        p[8]|=(byte)(s.followMe?0x80:0);
+        p[9]=(byte)((s.eco?0x80:0)|(s.purifier?0x20:0)|(s.auxHeat?0x08:0));
+        p[10]=(byte)((s.sleep?0x01:0)|(s.turbo?0x02:0)|(s.fahrenheit?0x04:0));
+        p[19]=(byte)(s.humidity&0x7f);
+        p[21]=(byte)(s.freezeProtection&&s.mode==4?0x80:0); // antigelo valido solo in caldo
+        p[22]=(byte)(s.independentAuxHeat?0x08:0);
         return frame(2,p);
     }
     public static State stateFromFrame(byte[] frame){
@@ -148,6 +156,12 @@ public final class MideaLan {
         s.setpoint=16+(u(frame[o+2])&15)+((u(frame[o+2])&0x10)!=0?0.5:0);
         s.mode=(u(frame[o+2])>>5)&7;s.fan=u(frame[o+3])&0x7f;s.swing=u(frame[o+7])&15;
         s.turbo=(u(frame[o+8])&0x20)!=0||(u(frame[o+10])&2)!=0;s.eco=(u(frame[o+9])&0x10)!=0;
+        s.independentAuxHeat=(u(frame[o+8])&0x40)!=0;s.followMe=(u(frame[o+8])&0x80)!=0;
+        s.auxHeat=(u(frame[o+9])&0x08)!=0;s.purifier=(u(frame[o+9])&0x20)!=0;
+        s.sleep=(u(frame[o+10])&0x01)!=0;s.fahrenheit=(u(frame[o+10])&0x04)!=0;
+        // Il frame termina con 3 byte (id, CRC, checksum) che non fanno parte dei dati.
+        if(frame.length>=o+20+3)s.humidity=u(frame[o+19])&0x7f;
+        if(frame.length>=o+22+3)s.freezeProtection=(u(frame[o+21])&0x80)!=0;
         s.indoor=temperature(u(frame[o+11]));s.outdoor=temperature(u(frame[o+12]));s.filterAlert=(u(frame[o+13])&0x20)!=0;
         if((u(frame[o+13])&31)!=0)s.setpoint=12+(u(frame[o+13])&31)+((u(frame[o+2])&0x10)!=0?0.5:0);
         return s;
@@ -244,6 +258,17 @@ public final class MideaLan {
             try{parseExtra(s,exchange(d,queryGroup(group)));}catch(Exception ignored){}
         }
         return s;
+    }
+    /** Solo lettura: risposte grezze C0 e gruppi C1, per studiare nuovi valori. Nessuna credenziale. */
+    public static String rawDiagnostics(Device d){
+        StringBuilder out=new StringBuilder();
+        for(int group=0;group<=11;group++){
+            out.append(group==0?"C0 stato: ":"C1 gruppo "+group+": ");
+            try{out.append(toHex(exchange(d,group==0?queryState():queryGroup(group))));}
+            catch(Exception e){out.append("nessuna risposta (").append(e.getClass().getSimpleName()).append(")");}
+            out.append('\n');
+        }
+        return out.toString();
     }
     public static State apply(Device d,State requested)throws Exception{
         exchange(d,setState(requested));return readState(d);

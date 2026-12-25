@@ -103,6 +103,7 @@ public class MainActivity extends Activity {
         headerSubtitle=label(technicianMode?"Modalita tecnico · Diagnostica in sola lettura":"Wi-Fi per climatizzatori Midea compatibili",13,MUTED,false);content.addView(headerSubtitle);
         space(content,10);
         btn(content,technicianMode?"🧰  Modalita tecnico ATTIVA · Torna a Cliente":"🧰  Apri modalita TECNICO",this::toggleTechnicianMode,false);
+        btn(content,"❄  Console PRO",()->startActivity(new Intent(this,TechnicianConsoleV2Activity.class)),false);
         space(content,9);
         LinearLayout search=vertical();card(content,search);
         search.addView(label("RICERCA CLIMATIZZATORI",13,CYAN,true));

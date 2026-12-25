@@ -203,9 +203,15 @@ public final class TechnicianConsoleV2Activity extends Activity {
             "  /  Esterna: "+v(s.outdoorCoilC,"°C"),14,WHITE,false));
         livePanel.addView(text("Scarico compressore: "+v(s.dischargePipeC,"°C")+
             "  /  Potenza compressore C1/7: "+v(s.watts,"W"),14,WHITE,false));
+        livePanel.addView(text("Aria ripresa T1: "+v(s.indoorReturnC,"°C")+
+            "  /  Aria esterna T4: "+v(s.outdoorAirC,"°C"),14,WHITE,false));
+        livePanel.addView(text("Target ventola interna: "+v(s.targetIndoorFanRpm,"rpm"),14,WHITE,false));
+        livePanel.addView(text("Da verificare con pinza/multimetro: corrente "+v(s.compressorCurrentA,"A")+
+            "  /  tensione "+v(s.compressorVoltage,"V")+" (valori grezzi)",12,AMBER,false));
         livePanel.addView(text("Potenza elettrica totale: NON MISURATA (necessario wattmetro).",12,AMBER,false));
         action(livePanel,"↻  Rileggi valori reali",true,this::refresh);
         action(livePanel,"🧰  Copia / condividi scheda tecnica",false,this::exportReport);
+        action(livePanel,"🔎  Dati grezzi C0 / C1 (sola lettura)",false,this::rawDialog);
 
         commandPanel.addView(text("COMANDI STANDARD CON LETTURA DI CONFERMA",13,BLUE,true));
         action(commandPanel,s.power?"⏻  Spegni":"⏻  Accendi",true,
@@ -407,6 +413,21 @@ public final class TechnicianConsoleV2Activity extends Activity {
                     return result.append("Verifica consumi e comfort nel tempo.").toString();
                 },this::redrawPanels);
             }).show();
+    }
+    private void rawDialog(){
+        if(connected==null)return;
+        MideaLan.Device unit=connected;
+        final String[] raw=new String[1];
+        job("Leggo i gruppi grezzi",()->{
+            raw[0]=MideaLan.rawDiagnostics(unit);
+            return "Lettura grezza completata.";
+        },()->new AlertDialog.Builder(this).setTitle("Dati grezzi · sola lettura")
+            .setMessage(raw[0]).setNegativeButton("Chiudi",null)
+            .setPositiveButton("Copia",(d,w)->{
+                ClipboardManager cb=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                cb.setPrimaryClip(ClipData.newPlainText("CLIMA ONE dati grezzi",raw[0]));
+                status("Dati grezzi copiati.");
+            }).show());
     }
     private void exportReport(){
         if(connected==null)return;

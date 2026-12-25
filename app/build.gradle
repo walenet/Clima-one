@@ -7,8 +7,20 @@ android {
         applicationId 'com.climaone.lab07'
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName '0.7.0-pro-direct-alpha'
+        versionCode 8
+        versionName '0.8.0-alpha'
+    }
+    // Firma stabile: se il keystore è fornito dall'ambiente, gli aggiornamenti non richiedono disinstallazione.
+    def ks = System.getenv('CLIMA_KEYSTORE_FILE')
+    if (ks) {
+        signingConfigs {
+            debug {
+                storeFile file(ks)
+                storePassword System.getenv('CLIMA_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('CLIMA_KEY_ALIAS')
+                keyPassword System.getenv('CLIMA_KEYSTORE_PASSWORD')
+            }
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

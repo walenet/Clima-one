@@ -23,6 +23,10 @@ jobs:
             app/src/main/java/com/climaone/app/core/SafeEco.java \
             tests/ProtocolSmoke.java
           java -cp "$RUNNER_TEMP/protocol-tests" ProtocolSmoke
+          javac -d "$RUNNER_TEMP/lan-tests" \
+            app/src/main/java/com/climaone/app/core/MideaLan.java \
+            tests/TestLan.java
+          java -cp "$RUNNER_TEMP/lan-tests" TestLan
       - name: Install Android SDK 35
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -1)"
@@ -32,7 +36,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Prepare signing key (only if the secrets exist)
+        env:
+          KEYSTORE_B64: ${{ secrets.CLIMA_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo '::warning::Secrets di firma assenti: APK con chiave temporanea'; exit 0; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/clima.jks"
+          echo "CLIMA_KEYSTORE_FILE=$RUNNER_TEMP/clima.jks" >> "$GITHUB_ENV"
       - name: Build current repository Android sources
+        env:
+          CLIMA_KEYSTORE_PASSWORD: ${{ secrets.CLIMA_KEYSTORE_PASSWORD }}
+          CLIMA_KEY_ALIAS: ${{ secrets.CLIMA_KEY_ALIAS }}
         run: gradle --no-daemon assembleDebug
       - name: Verify Android package and signature
         run: |
@@ -40,16 +54,16 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | head -15
-          cp "$APK" CLIMA_ONE_PRO_v0.7.apk
-          sha256sum CLIMA_ONE_PRO_v0.7.apk
+          cp "$APK" CLIMA_ONE_PRO_v0.8.apk
+          sha256sum CLIMA_ONE_PRO_v0.8.apk
       - uses: actions/upload-artifact@v4
         with:
           name: CLIMA-ONE-Android-APK
-          path: CLIMA_ONE_PRO_v0.7.apk
+          path: CLIMA_ONE_PRO_v0.8.apk
           if-no-files-found: error
       - name: Create public download release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view android-pro-v07-20261019 >/dev/null 2>&1 || gh release create android-pro-v07-20261019 --title "CLIMA ONE PRO v0.7 (alpha)" --notes "CLIMA ONE PRO 0.7: console tecnica separata con setpoint, fan, GEAR, BreezeleSS e SILENT nativi. Non forza limiti di sicurezza. Valori C1 validazione strumentale richiesta."
-          gh release upload android-pro-v07-20261019 CLIMA_ONE_PRO_v0.7.apk --clobber
+          gh release view android-pro-v08 >/dev/null 2>&1 || gh release create android-pro-v08 --title "CLIMA ONE PRO v0.8 (alpha)" --notes "CLIMA ONE PRO 0.8: console tecnica separata con setpoint, fan, GEAR, BreezeleSS e SILENT nativi. Non forza limiti di sicurezza. Valori C1 validazione strumentale richiesta."
+          gh release upload android-pro-v08 CLIMA_ONE_PRO_v0.8.apk --clobber
